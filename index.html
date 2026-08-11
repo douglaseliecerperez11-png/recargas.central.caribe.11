@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Panel de Recargas</title>
+    <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-database-compat.js"></script>
+
+    <script>
+        const firebaseConfig = {
+          apiKey: "AIzaSyBsbhlNSUklrSwSYjoUJ3gSVpkpRAwtYSI",
+          authDomain: "recarga-332ba.firebaseapp.com",
+          databaseURL: "https://recarga-332ba-default-rtdb.firebaseio.com",
+          projectId: "recarga-332ba",
+          storageBucket: "recarga-332ba.firebasestorage.app",
+          messagingSenderId: "317700288754",
+          appId: "1:317700288754:web:fdd97445c4f0afa52ee06b"
+        };
+
+        firebase.initializeApp(firebaseConfig);
+        const db = firebase.database();
+        const ruta = db.ref("recargas_bitpro");
+
+        // 🔔 SONIDO DE NOTIFICACIÓN
+        let sonidoActivado = false;
+        const sonidoNotificacion = new Audio("https://assets.mixkit.co/sfx/preview/mixkit-arcade-mechanical-bling-210.mp3");
+        sonidoNotificacion.volume = 1.0;
+
+        function activarSonido() {
+            sonidoNotificacion.play().then(() => {
+                sonidoNotificacion.pause();
+                sonidoNotificacion.currentTime = 0;
+                sonidoActivado = true;
+                alert("✅ 🔔 Sonido activado. ¡Aviso con cada recarga nueva!");
+                document.removeEventListener('click', activarSonido);
+            }).catch(e => alert("⚠️ Haz clic otra vez para activar el sonido"));
+        }
+        document.addEventListener('click', activarSonido);
+
+        function reproducirSonidoNuevaRecarga() {
+            if (!sonidoActivado) return;
+            sonidoNotificacion.currentTime = 0;
+            sonidoNotificacion.play().catch(e => console.log("Error:", e));
+        }
+
+        // 📋 FUNCIÓN DE COPIAR AL PORTAPAPELES
+        window.copiarTexto = function(texto, elemento) {
+            navigator.clipboard.writeText(texto).then(() => {
+                const btn = event.target;
+                const textoOriginal = btn.innerHTML;
+                btn.innerHTML = "✅";
+                btn.style.background = "#22c55e";
+                setTimeout(() => {
+                    btn.innerHTML = textoOriginal;
+                    btn.style.background = "#6b7280";
+                }, 1500);
+            }).catch(() => {
+                alert("⚠️ No se pudo copiar");
+            });
+        };
+
+        // ✅ FUNCIONES PRINCIPALES
+        window.marcarLista = function(id) {
+            if(confirm("¿Marcar como APROBADA/LISTA?\n✅ Se moverá a Recargas Hechas")) {
+                db.ref("recargas_bitpro/" + id + "/estado").set("completada");
+            }
+        };
+
+        window.eliminarRecarga = function(id) {
+            if(confirm("¿Eliminar esta recarga?")) {
+                db.ref("recargas_bitpro/" + id).remove();
+            }
+        };
+
+        let recargasAnteriores = {};
+
+        // 🔄 CARGAR RECARGAS
+        ruta.on("value", (snapshot) => {
+            const listaPendientes = document.getElementById('lista-pendientes');
+            const listaCompletadas = document.getElementById('lista-completadas');
+            const totalPendientes = document.getElementById('total-pendientes');
+            const totalCompletadas = document.getElementById('total-completadas');
+            const totalGanancia = document.getElementById('total-ganancia');
+
+            listaPendientes.innerHTML = "";
+            listaCompletadas.innerHTML = "";
+            let sumaPend = 0, sumaComp = 0, sumaGan = 0, contPend = 0, contComp = 0;
+            const recargasActuales = {};
+            let hayNueva = false;
+
+            if (!snapshot.exists()) {
+                listaPendientes.innerHTML = <div style="padding:40px;text-align:center;color:#666;">📭 ESPERANDO RECARGAS...</div>;
+                recargasAnteriores = recargasActuales;
+                return;
+            }
+
+            snapshot.forEach((item) => {
+                const rec = item.val();
+                const id = item.key;
+                recargasActuales[id] = true;
+
+                if (!recargasAnteriores[id] && Object.keys(recargasAnteriores).length > 0) {
+                    hayNueva = true;
+                }
+
+                const esPendiente = rec.estado !== "completada";
+
+                // 📋 PREPARAR TEXTO PARA COPIAR
+                const telefonoSolo = rec.telefono?.replace(/\D/g, '') || "";
+                const placaSolo = rec.placaVehiculo || "No indicó";
+
+                const tarjeta = `
+                <div style="background:#f8fafc;border-left:4px solid ${esPendiente ? '#f59e0b' : '#22c55e'};border-radius:8px;padding:15px;margin-bottom:12px;">
+                    <h4 style="color:#065F46;margin:0 0 8px 0;">👤 ${rec.nombreCompleto || "Sin nombre"}</h4>
+                    
+                    <!-- 📞 TELÉFONO + BOTÓN COPIAR -->
+                    <div style="display:flex;align-items:center;gap:8px;margin:4px 0;">
+                        <p style="margin:0;">📞 Teléfono: ${rec.telefono}</p>
+                        <button onclick="copiarTexto('${telefonoSolo}', this)" style="padding:2px 6px;background:#6b7280;color:white;border:none;border-radius:4px;cursor:pointer;font-size:11px;" title="Copiar número">📋</button>
+                    </div>
+                    
+                    <!-- 🚗 PLACA + BOTÓN COPIAR -->
+                    <div style="display:flex;align-items:center;gap:8px;margin:4px 0;">
+                        <p style="margin:0;">🚗 Placa: ${placaSolo}</p>
+                        ${placaSolo !== "No indicó" ? <button onclick="copiarTexto('${placaSolo}', this)" style="padding:2px 6px;background:#6b7280;color:white;border:none;border-radius:4px;cursor:pointer;font-size:11px;" title="Copiar placa">📋</button> : ''}
+                    </div>
+                    
+                    <p style="margin-top:8px;">🧾 Comprobante: ${rec.numeroComprobante || "No indicado"}</p>
+                    <p>💰 Enviado: ₡${rec.montoEnviado?.toLocaleString('es-CR')}</p>
+                    <p style="color:#B45309;">💵 Ganancia (5%): ₡${rec.descuentoAplicado?.toLocaleString('es-CR')}</p>
+                    <p style="font-weight:bold;color:#006400;">✅ Recibe: ₡${rec.montoRecibir?.toLocaleString('es-CR')}</p>
+                    <p style="font-size:12px;color:#666;margin-top:4px;">📅 ${rec.fechaHora}</p>
+                    
+                    ${esPendiente ? `
+                    <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;">
+                        <button onclick="marcarLista('${id}')" style="padding:8px 14px;background:#22c55e;color:white;border:none;border-radius:6px;cursor:pointer;font-weight:bold;">✅ RECARGA LISTA</button>
+                        <button onclick="eliminarRecarga('${id}')" style="padding:8px 14px;background:#dc2626;color:white;border:none;border-radius:6px;cursor:pointer;">🗑️ ELIMINAR</button>
+                    </div>` : `
+                    <div style="margin-top:10px;display:flex;align-items:center;gap:8px;">
+                        <span style="background:#d1fae5;color:#065F46;padding:5px 12px;border-radius:20px;font-weight:bold;">✅ YA APROBADA</span>
+                        <button onclick="eliminarRecarga('${id}')" style="padding:5px 10px;background:#dc2626;color:white;border:none;border-radius:6px;cursor:pointer;font-size:13px;">🗑️ ELIMINAR</button>
+                    </div>`}
+                </div>`;
+
+                if (esPendiente) {
+                    listaPendientes.innerHTML += tarjeta;
+                    sumaPend += Number(rec.montoRecibir || 0);
+                    contPend++;
+                } else {
+                    listaCompletadas.innerHTML += tarjeta;
+                    sumaComp += Number(rec.montoRecibir || 0);
+                    sumaGan += Number(rec.descuentoAplicado || 0);
+                    contComp++;
+                }
+            });
+
+            if (hayNueva) reproducirSonidoNuevaRecarga();
+            recargasAnteriores = recargasActuales;
+
+            totalPendientes.textContent = Pendientes: ${contPend} | ₡${sumaPend.toLocaleString('es-CR')};
+            totalCompletadas.textContent = Aprobadas: ${contComp} | ₡${sumaComp.toLocaleString('es-CR')};
+            totalGanancia.textContent = 💵 Ganancias Totales: ₡${sumaGan.toLocaleString('es-CR')};
+
+            if (listaPendientes.innerHTML === "") listaPendientes.innerHTML = <div style="padding:30px;text-align:center;color:#666;">✅ SIN RECARGAS PENDIENTES</div>;
+            if (listaCompletadas.innerHTML === "") listaCompletadas.innerHTML = <div style="padding:30px;text-align:center;color:#666;">📭 SIN RECARGAS APROBADAS TODAVÍA</div>;
+        });
+
+        // CAMBIAR PESTAÑAS
+        window.mostrarPestana = function(nombre) {
+            document.getElementById('pestana-pendientes').style.display = (nombre==='pendientes')?'block':'none';
+            document.getElementById('pestana-completadas').style.display = (nombre==='completadas')?'block':'none';
+            document.querySelectorAll('.btn-pestana').forEach(b=>b.classList.remove('activa'));
+            event.target.classList.add('activa');
+        };
+    </script>
+
+    <style>
+        *{margin:0;padding:0;box-sizing:border-box;font-family:'Segoe UI',Roboto,sans-serif}
+        body{background:linear-gradient(135deg,#065F46,#006400);min-height:100vh;padding:15px 10px;}
+        .caja{max-width:700px;margin:0 auto;background:#fff;border-radius:12px;padding:20px;box-shadow:0 4px 20px rgba(0,0,0,0.3);}
+        h2{text-align:center;color:#065F46;margin-bottom:15px;}
+        .aviso-sonido{background:#fff3cd;padding:12px;border-radius:8px;margin-bottom:15px;text-align:center;color:#854d09;font-weight:bold;cursor:pointer;}
+        
+        /* 📑 ESTILO DE PESTAÑAS */
+        .contenedor-pestanas{display:flex;gap:10px;margin-bottom:20px;}
+        .btn-pestana{flex:1;padding:12px;border:none;border-radius:8px;font-size:15px;font-weight:bold;cursor:pointer;background:#e5e7eb;color:#4b5563;}
+        .btn-pestana.activa{background:#065F46;color:#fff;box-shadow:0 2px 6px rgba(6,95,70,0.3);}
+        .resumen{background:#f0fdf4;padding:10px;border-radius:8px;margin-bottom:15px;text-align:center;}
+        .resumen p{margin:5px 0;font-weight:600;}
+        #pestana-completadas{display:none;}
+    </style>
+</head>
+<body>
+    <div class="caja">
+        <h2>🛡️ PANEL DE RECARGAS</h2>
+
+        <div class="aviso-sonido" onclick="activarSonido()">
+            🔔 HAZ CLIC AQUÍ UNA VEZ para activar el sonido de notificación 🔔
+        </div>
+
+        <!-- 📑 PESTAÑAS -->
+        <div class="contenedor-pestanas">
+            <button class="btn-pestana activa" onclick="mostrarPestana('pendientes')">⏳ PENDIENTES</button>
+            <button class="btn-pestana" onclick="mostrarPestana('completadas')">✅ HECHAS/APROBADAS</button>
+        </div>
+
+        <!-- ⏳ PESTAÑA 1: RECARGAS PENDIENTES -->
+        <div id="pestana-pendientes">
+            <div class="resumen">
+                <p id="total-pendientes">Pendientes: 0 | ₡0</p>
+            </div>
+            <div id="lista-pendientes"></div>
+        </div>
+
+        <!-- ✅ PESTAÑA 2: RECARGAS YA APROBADAS -->
+        <div id="pestana-completadas">
+            <div class="resumen">
+                <p id="total-completadas">Aprobadas: 0 | ₡0</p>
+                <p id="total-ganancia" style="color:#065F46;">💵 Ganancias Totales: ₡0</p>
+            </div>
+            <div id="lista-completadas"></div>
+        </div>
+    </div>
+</body>
+</html>
